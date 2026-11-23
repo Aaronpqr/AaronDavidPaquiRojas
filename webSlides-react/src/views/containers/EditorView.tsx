@@ -1,7 +1,10 @@
 import type { Project, ProjectMeta } from '../../models/Project';
 import type { Slide, SlideChanges } from '../../models/Slide';
 import { formatDate } from '../../utils/formatDate';
+import type { ExportFormat } from '../../models/ports/IExporter';
+import { ExportMenu } from '../components/ExportMenu';
 import { SlideThumbnail } from '../components/SlideThumbnail';
+import type { TransferTarget } from '../components/SlideTransferMenu';
 import { SlideWorkspace } from '../components/SlideWorkspace';
 
 export interface EditorViewProps {
@@ -14,6 +17,11 @@ export interface EditorViewProps {
   onUpdateSlide: (id: string, changes: SlideChanges) => void;
   onDeleteSlide: (id: string) => void;
   onUpdateProject: (changes: ProjectMeta) => void;
+  otherProjects: TransferTarget[];
+  onCopySlide: (targetId: string) => Promise<boolean>;
+  onMoveSlide: (targetId: string) => Promise<boolean>;
+  onExport: (format: ExportFormat) => void;
+  exportError: string | null;
   onPresent: () => void;
   onBack: () => void;
 }
@@ -31,6 +39,11 @@ export function EditorView({
   onUpdateSlide,
   onDeleteSlide,
   onUpdateProject,
+  otherProjects,
+  onCopySlide,
+  onMoveSlide,
+  onExport,
+  exportError,
   onPresent,
   onBack,
 }: EditorViewProps) {
@@ -74,6 +87,7 @@ export function EditorView({
           >
             🗑 Eliminar
           </button>
+          <ExportMenu onExport={onExport} />
           <button
             type="button"
             onClick={onPresent}
@@ -83,6 +97,12 @@ export function EditorView({
           </button>
         </div>
       </header>
+
+      {exportError && (
+        <p role="alert" className="bg-amber-100 px-4 py-2 text-sm text-amber-900">
+          {exportError}
+        </p>
+      )}
 
       <div className="flex min-h-0 flex-1">
         <nav
@@ -126,6 +146,9 @@ export function EditorView({
           total={slides.length}
           onSave={(changes) => onUpdateSlide(activeSlide.id, changes)}
           onUpdateProject={onUpdateProject}
+          transferTargets={otherProjects}
+          onCopySlide={onCopySlide}
+          onMoveSlide={onMoveSlide}
           onPrev={() => slides[activeIndex - 1] && onSelectSlide(slides[activeIndex - 1].id)}
           onNext={() => slides[activeIndex + 1] && onSelectSlide(slides[activeIndex + 1].id)}
         />
