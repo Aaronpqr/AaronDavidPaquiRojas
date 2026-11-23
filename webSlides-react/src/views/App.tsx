@@ -1,6 +1,12 @@
 import { useProjectController } from '../controllers/useProjectController';
+import { useExportController, type ExportDeps } from '../controllers/useExportController';
 import { useSlideController } from '../controllers/useSlideController';
+import { downloadBlob } from '../infrastructure/downloadBlob';
+import { HtmlExporter } from '../infrastructure/HtmlExporter';
 import { IndexedDbProjectRepository } from '../infrastructure/IndexedDbProjectRepository';
+import { OdpExporterAdapter } from '../infrastructure/OdpExporterAdapter';
+import { PptxExporterAdapter } from '../infrastructure/PptxExporterAdapter';
+import { printHtml } from '../infrastructure/printHtml';
 import type { IProjectRepository } from '../models/ports/IProjectRepository';
 import { formatDate } from '../utils/formatDate';
 import { EditorView } from './containers/EditorView';
@@ -12,6 +18,17 @@ import { ProjectListView } from './containers/ProjectListView';
 // new HttpMicroserviceRepository(...). El constructor no abre la BD (es perezoso).
 const defaultRepository: IProjectRepository = new IndexedDbProjectRepository();
 
+// Adaptadores de exportación (también inyectados: la vista no los conoce).
+const exportDeps: ExportDeps = {
+  exporters: {
+    html: new HtmlExporter(),
+    pptx: new PptxExporterAdapter(),
+    odp: new OdpExporterAdapter(),
+  },
+  download: downloadBlob,
+  print: (html) => printHtml(html),
+};
+
 interface AppProps {
   repository?: IProjectRepository;
 }
@@ -22,7 +39,9 @@ export default function App({ repository = defaultRepository }: AppProps) {
   const slideCtl = useSlideController({
     project: currentProject,
     saveProject: projectCtl.saveProject,
+    projects: projectCtl.projects,
   });
+  const exportCtl = useExportController(currentProject, exportDeps);
   const { activeSlide } = slideCtl;
 
   if (currentProject && activeSlide && slideCtl.isPresentation) {
@@ -53,6 +72,13 @@ export default function App({ repository = defaultRepository }: AppProps) {
         onUpdateSlide={slideCtl.updateSlide}
         onDeleteSlide={slideCtl.deleteSlide}
         onUpdateProject={(changes) => projectCtl.saveProject({ ...currentProject, ...changes })}
+        otherProjects={projectCtl.projects
+          .filter((p) => p.id !== currentProject.id)
+          .map((p) => ({ id: p.id, name: p.name }))}
+        onCopySlide={(targetId) => slideCtl.copySlideToProject(activeSlide.id, targetId)}
+        onMoveSlide={(targetId) => slideCtl.moveSlideToProject(activeSlide.id, targetId)}
+        onExport={(format) => void exportCtl.exportAs(format)}
+        exportError={exportCtl.error}
         onPresent={slideCtl.startPresentation}
         onBack={() => projectCtl.selectProject(null)}
       />
