@@ -1,7 +1,10 @@
 import type { Project } from '../Project';
 
+/** Formatos disponibles en el menú de exportación. */
+export type ExportFormat = 'html' | 'pdf' | 'pptx' | 'odp';
+
 /**
- * Puerto de exportación. Cada formato (HTML, PDF, PPTX, ODP)
+ * Puerto de exportación. Cada formato (HTML, PPTX, ODP)
  * se implementa como un adaptador de esta interfaz.
  */
 export interface IExporter {
