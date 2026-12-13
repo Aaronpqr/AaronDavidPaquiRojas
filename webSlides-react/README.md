@@ -1,75 +1,181 @@
-# React + TypeScript + Vite
+# WebSlides (Frontend + Backend)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Aplicación web multiusuario para crear, editar, presentar y exportar presentaciones de diapositivas (HTML, PPTX, ODP), con persistencia en **SQLite** mediante una API REST en **Express 5** y autenticación **JWT** mediante cookies **HttpOnly**.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Arquitectura Frontend / Backend
 
 ```
+webSlides-react/
+├── src/                        # Frontend (React 19 + TypeScript + Vite + Tailwind)
+│   ├── models/                 # Entidades (Project, Slide, AuthUser) y puertos (IProjectRepository, IAuthService)
+│   ├── controllers/            # Hooks de estado (useAuthController, useProjectController, useSlideController, useExportController)
+│   ├── infrastructure/         # Adaptadores HTTP (AuthService, HttpMicroserviceRepository), exportadores e IndexedDB (alternativo)
+│   ├── views/                  # App.tsx, AuthView, ProjectListView, EditorView, PresentationView y componentes
+│   └── tests/                  # Pruebas unitarias y de integración (Jest + React Testing Library)
+└── server/                     # Backend (Node.js + Express 5 + better-sqlite3 + JWT + bcryptjs)
+    ├── src/
+    │   ├── db.js               # Conexión y esquema SQLite (users, projects, slides)
+    │   ├── middleware/         # authenticate.js (verifica JWT en cookie HttpOnly o Bearer)
+    │   ├── repositories/       # userRepository.js y projectRepository.js
+    │   ├── routes/             # auth.js (/api/auth/*) y projects.js (/api/projects/*)
+    │   ├── validators.js       # Validación de credenciales y proyectos
+    │   └── app.js / server.js  # Configuración de Express, CORS y arranque
+    └── test/                   # Pruebas de API con node:test y supertest
+```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+* En desarrollo, **Vite** (`vite.config.ts`) redirige las peticiones `/api/*` hacia `http://localhost:3000` (configurable con `VITE_API_TARGET`).
+* El frontend utiliza `HttpMicroserviceRepository` y `AuthService` con `credentials: 'include'` para enviar y recibir la cookie de sesión automáticamente.
+* `IndexedDbProjectRepository` se conserva como implementación alternativa del puerto `IProjectRepository`, pero no se usa por defecto.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+---
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Estructura de la Base de Datos (SQLite)
 
+El archivo SQLite se guarda en `server/data/webslides.db` (modo `WAL`, `foreign_keys = ON`):
+
+```sql
+users (
+  id            TEXT PRIMARY KEY,
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at    TEXT NOT NULL
+)
+
+projects (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  author     TEXT NOT NULL,
+  topic      TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)
+
+slides (
+  id              TEXT NOT NULL,
+  project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  type            TEXT NOT NULL CHECK (type IN ('title', 'content')),
+  layout          TEXT CHECK (layout IN ('text-only', 'image-only', 'text-and-image')),
+  title           TEXT NOT NULL,
+  text            TEXT NOT NULL,
+  image_url       TEXT,
+  image_transform TEXT,
+  position        INTEGER NOT NULL,
+  PRIMARY KEY (project_id, id)
+)
+```
+
+Cada consulta de proyectos filtra por `user_id`, garantizando aislamiento total entre usuarios.
+
+---
+
+## Endpoints Disponibles
+
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| `GET` | `/api/health` | No | Estado del servidor (`{ status: "ok" }`) |
+| `POST` | `/api/auth/register` | No | Registra usuario, establece cookie `HttpOnly` y devuelve `201 { token, user }` |
+| `POST` | `/api/auth/login` | No | Inicia sesión, establece cookie `HttpOnly` y devuelve `200 { token, user }` |
+| `POST` | `/api/auth/logout` | No | Limpia la cookie de sesión (`204`) |
+| `GET` | `/api/auth/me` | JWT | Devuelve el usuario autenticado (`200 { user }`) |
+| `GET` | `/api/projects` | JWT | Lista los proyectos del usuario (ordenados por `updated_at DESC`) |
+| `GET` | `/api/projects/:id` | JWT | Obtiene un proyecto con sus slides (`404` si no existe o es ajeno) |
+| `PUT` | `/api/projects/:id` | JWT | Crea o actualiza un proyecto y reemplaza sus slides (`403` si es ajeno) |
+| `DELETE` | `/api/projects/:id` | JWT | Elimina un proyecto y sus slides en cascada (`204`, idempotente) |
+
+---
+
+## Funcionamiento de JWT y Seguridad
+
+1. Las contraseñas se almacenan hasheadas con `bcryptjs` (coste 10) y nunca se devuelven en las respuestas.
+2. Al registrarse o iniciar sesión, el servidor firma un JWT (`HS256`, expiración configurable con `JWT_EXPIRES_IN`) usando `JWT_SECRET` (que **nunca** se expone al frontend).
+3. El servidor envía el JWT en una cookie `webslides_token` con `HttpOnly`, `SameSite=Lax` y `Secure` (en producción o `COOKIE_SECURE=true`), evitando que scripts del navegador lean el token.
+4. El middleware `authenticate` acepta tanto la cookie `HttpOnly` como la cabecera `Authorization: Bearer <token>` (útil para Postman y pruebas automatizadas).
+5. Si el token expira o es inválido (`401`), el frontend cierra el workspace y redirige a la pantalla de inicio de sesión.
+
+---
+
+## Configuración de Variables de Entorno
+
+### Backend (`server/.env`)
+
+```bash
+cd server
+cp .env.example .env
+```
+
+Contenido de `server/.env.example`:
+```env
+PORT=3000
+JWT_SECRET=cambia-esto-por-un-secreto-largo-y-aleatorio
+JWT_EXPIRES_IN=2h
+DB_FILE=./data/webslides.db
+CORS_ORIGIN=http://localhost:5173
+```
+
+Para generar un `JWT_SECRET` seguro:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### Frontend (`.env`, opcional)
+
+```env
+VITE_API_TARGET=http://localhost:3000
+```
+
+---
+
+## Instalación y Ejecución
+
+### 1. Instalar dependencias
+
+```bash
+# Frontend (en webSlides-react/)
+npm install
+
+# Backend (en webSlides-react/server/)
+cd server
+npm install
+```
+
+### 2. Iniciar el Backend
+
+```bash
+cd webSlides-react/server
+npm run dev
+# Escucha en http://localhost:3000/api
+```
+
+### 3. Iniciar el Frontend
+
+En otra terminal:
+```bash
+cd webSlides-react
+npm run dev
+# Disponible en http://localhost:5173
+```
+
+---
+
+## Ejecutar Pruebas y Build
+
+### Pruebas del Backend (`node:test` + `supertest`)
+```bash
+cd webSlides-react/server
+npm test
+```
+
+### Pruebas del Frontend (`jest` + Testing Library)
+```bash
+cd webSlides-react
+npm test
+```
+
+### Build de producción del Frontend
+```bash
+cd webSlides-react
+npm run build
 ```
