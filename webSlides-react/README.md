@@ -1,6 +1,47 @@
 # WebSlides (Frontend + Backend)
 
-Aplicación web multiusuario para crear, editar, presentar y exportar presentaciones de diapositivas (HTML, PPTX, ODP), con persistencia en **SQLite** mediante una API REST en **Express 5** y autenticación **JWT** mediante cookies **HttpOnly**.
+Aplicación web multiusuario para crear, editar, presentar y exportar presentaciones de diapositivas (HTML, PPTX, ODP), con soporte de persistencia en **SQLite** (entorno local) o **PostgreSQL** (producción mediante `DATABASE_URL`) a través de una API REST en **Express 5** y autenticación **JWT** mediante cookies **HttpOnly**.
+
+---
+
+## Aplicación Desplegada (Producción)
+
+- **Enlace en vivo:** [https://webslides-vx7g.onrender.com](https://webslides-vx7g.onrender.com)
+
+---
+
+## Guía de Instalación y Ejecución Local en Linux (Ubuntu/Debian)
+
+1. **Instalar dependencias del sistema** (Node.js 20+, npm y herramientas de compilación para `better-sqlite3`):
+   ```bash
+   sudo apt update
+   sudo apt install -y nodejs npm python3 build-essential git
+   ```
+
+2. **Clonar el repositorio y entrar al proyecto:**
+   ```bash
+   git clone https://github.com/Aaronpqr/AaronDavidPaquiRojas.git
+   cd AaronDavidPaquiRojas/webSlides-react
+   ```
+
+3. **Configurar variables de entorno del backend:**
+   ```bash
+   cp server/.env.example server/.env
+   ```
+   *(Opcional: edita `server/.env` si deseas cambiar `JWT_SECRET`, `PORT` o definir `DATABASE_URL`.)*
+
+4. **Instalar dependencias y compilar el frontend:**
+   ```bash
+   npm install && npm run build
+   ```
+
+5. **Instalar dependencias del servidor y levantarlo:**
+   ```bash
+   cd server && npm install && npm start
+   ```
+
+6. **Abrir en el navegador:**
+   Ingresa a `http://localhost:3000` (el servidor Express sirve tanto la API en `/api` como la aplicación compilada en `dist/`).
 
 ---
 
@@ -14,26 +55,27 @@ webSlides-react/
 │   ├── infrastructure/         # Adaptadores HTTP (AuthService, HttpMicroserviceRepository), exportadores e IndexedDB (alternativo)
 │   ├── views/                  # App.tsx, AuthView, ProjectListView, EditorView, PresentationView y componentes
 │   └── tests/                  # Pruebas unitarias y de integración (Jest + React Testing Library)
-└── server/                     # Backend (Node.js + Express 5 + better-sqlite3 + JWT + bcryptjs)
+└── server/                     # Backend (Node.js + Express 5 + better-sqlite3 / pg + JWT + bcryptjs)
     ├── src/
-    │   ├── db.js               # Conexión y esquema SQLite (users, projects, slides)
+    │   ├── db.js               # Conexión y esquema dual SQLite / PostgreSQL (users, projects, slides)
     │   ├── middleware/         # authenticate.js (verifica JWT en cookie HttpOnly o Bearer)
     │   ├── repositories/       # userRepository.js y projectRepository.js
     │   ├── routes/             # auth.js (/api/auth/*) y projects.js (/api/projects/*)
     │   ├── validators.js       # Validación de credenciales y proyectos
-    │   └── app.js / server.js  # Configuración de Express, CORS y arranque
+    │   └── app.js / server.js  # Configuración de Express, CORS, estáticos de dist/ y arranque
     └── test/                   # Pruebas de API con node:test y supertest
 ```
 
 * En desarrollo, **Vite** (`vite.config.ts`) redirige las peticiones `/api/*` hacia `http://localhost:3000` (configurable con `VITE_API_TARGET`).
+* En producción (cuando existe la carpeta `dist/`), **Express** (`app.js`) sirve directamente los archivos estáticos del frontend compilado y redirige las rutas que no son `/api` a `dist/index.html`.
 * El frontend utiliza `HttpMicroserviceRepository` y `AuthService` con `credentials: 'include'` para enviar y recibir la cookie de sesión automáticamente.
 * `IndexedDbProjectRepository` se conserva como implementación alternativa del puerto `IProjectRepository`, pero no se usa por defecto.
 
 ---
 
-## Estructura de la Base de Datos (SQLite)
+## Estructura de la Base de Datos (SQLite / PostgreSQL)
 
-El archivo SQLite se guarda en `server/data/webslides.db` (modo `WAL`, `foreign_keys = ON`):
+En entorno local, `db.js` utiliza SQLite en `server/data/webslides.db` (modo `WAL`, `foreign_keys = ON`). En producción, si está definida la variable `DATABASE_URL`, `db.js` se conecta a **PostgreSQL** (`pg`) e inicializa automáticamente el mismo esquema:
 
 ```sql
 users (
