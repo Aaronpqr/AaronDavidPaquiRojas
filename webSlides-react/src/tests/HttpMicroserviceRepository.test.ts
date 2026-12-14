@@ -58,4 +58,27 @@ describe('HttpMicroserviceRepository', () => {
 
     await expect(repo.getAll()).rejects.toThrow('Error HTTP 500');
   });
+
+  it('envía credentials: include y notifica onUnauthorized en 401', async () => {
+    const fetchFn = jest.fn<typeof fetch>();
+    const onUnauthorized = jest.fn();
+    const repo = new HttpMicroserviceRepository('/api', fetchFn, { onUnauthorized });
+    fetchFn.mockResolvedValue(response(401, { error: 'Token expirado' }));
+
+    await expect(repo.getAll()).rejects.toThrow('Token expirado');
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/projects',
+      expect.objectContaining({ credentials: 'include' }),
+    );
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('maneja error 403 con mensaje descriptivo', async () => {
+    const { fetchFn, repo } = setup();
+    fetchFn.mockResolvedValue(response(403));
+
+    await expect(repo.save(makeProject({ id: 'p1' }))).rejects.toThrow(
+      'No tienes permisos para acceder o modificar este proyecto.',
+    );
+  });
 });

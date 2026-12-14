@@ -8,7 +8,7 @@ describe('downloadBlob', () => {
   });
 
   it('crea un enlace con el nombre de archivo, lo pulsa y lo elimina', () => {
-    const createObjectURL = jest.fn(() => 'blob:fake');
+    const createObjectURL = jest.fn<(obj: Blob | MediaSource) => string>(() => 'blob:fake');
     const revokeObjectURL = jest.fn();
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true });
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true });
