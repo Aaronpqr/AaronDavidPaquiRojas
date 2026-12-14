@@ -1,4 +1,4 @@
-export class ForbiddenError extends Error {}
+export class ForbiddenError extends Error { }
 
 function toSlide(row) {
   const slide = {
@@ -28,6 +28,106 @@ function toProject(row, slides) {
 
 /** Todas las consultas filtran por user_id: cada usuario solo ve sus proyectos. */
 export function createProjectRepository(db) {
+  if (db?.dialect === 'pg') {
+    const { pool } = db;
+    return {
+      async getAll(userId) {
+        const [{ rows: projectRows }, { rows: slideRows }] = await Promise.all([
+          pool.query('SELECT * FROM projects WHERE user_id = $1 ORDER BY updated_at DESC', [userId]),
+          pool.query(
+            `SELECT s.* FROM slides s JOIN projects p ON p.id = s.project_id
+             WHERE p.user_id = $1 ORDER BY s.project_id, s.position`,
+            [userId],
+          ),
+        ]);
+        const byProject = new Map();
+        for (const row of slideRows) {
+          if (!byProject.has(row.project_id)) byProject.set(row.project_id, []);
+          byProject.get(row.project_id).push(toSlide(row));
+        }
+        return projectRows.map((row) => toProject(row, byProject.get(row.id) ?? []));
+      },
+
+      async getById(userId, id) {
+        const { rows: projectRows } = await pool.query(
+          'SELECT * FROM projects WHERE id = $1 AND user_id = $2',
+          [id, userId],
+        );
+        const row = projectRows[0];
+        if (!row) return null;
+        const { rows: slideRows } = await pool.query(
+          'SELECT * FROM slides WHERE project_id = $1 ORDER BY position',
+          [id],
+        );
+        return toProject(row, slideRows.map(toSlide));
+      },
+
+      async save(userId, project) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const { rows: existing } = await client.query(
+            'SELECT user_id FROM projects WHERE id = $1',
+            [project.id],
+          );
+          if (existing[0] && existing[0].user_id !== userId) {
+            throw new ForbiddenError('El proyecto pertenece a otro usuario');
+          }
+
+          await client.query(
+            `INSERT INTO projects (id, user_id, name, author, topic, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT(id) DO UPDATE SET
+               name = EXCLUDED.name,
+               author = EXCLUDED.author,
+               topic = EXCLUDED.topic,
+               updated_at = EXCLUDED.updated_at
+             WHERE projects.user_id = EXCLUDED.user_id`,
+            [
+              project.id,
+              userId,
+              project.name,
+              project.author,
+              project.topic,
+              project.createdAt,
+              project.updatedAt,
+            ],
+          );
+
+          await client.query('DELETE FROM slides WHERE project_id = $1', [project.id]);
+          for (const slide of project.slides) {
+            await client.query(
+              `INSERT INTO slides (id, project_id, type, layout, title, text, image_url, image_transform, position)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                slide.id,
+                project.id,
+                slide.type,
+                slide.layout ?? null,
+                slide.title,
+                slide.text,
+                slide.imageUrl ?? null,
+                slide.imageTransform ? JSON.stringify(slide.imageTransform) : null,
+                slide.order,
+              ],
+            );
+          }
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK');
+          throw err;
+        } finally {
+          client.release();
+        }
+        return this.getById(userId, project.id);
+      },
+
+      async delete(userId, id) {
+        await pool.query('DELETE FROM projects WHERE id = $1 AND user_id = $2', [id, userId]);
+      },
+    };
+  }
+
   const listProjects = db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC');
   const listSlides = db.prepare(
     `SELECT s.* FROM slides s JOIN projects p ON p.id = s.project_id
@@ -36,7 +136,6 @@ export function createProjectRepository(db) {
   const oneProject = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?');
   const oneSlides = db.prepare('SELECT * FROM slides WHERE project_id = ? ORDER BY position');
 
-  // Upsert que solo actualiza si el proyecto es del mismo usuario (changes = 0 si es ajeno)
   const upsert = db.prepare(`
     INSERT INTO projects (id, user_id, name, author, topic, created_at, updated_at)
     VALUES (@id, @userId, @name, @author, @topic, @createdAt, @updatedAt)
@@ -79,7 +178,7 @@ export function createProjectRepository(db) {
   });
 
   return {
-    getAll(userId) {
+    async getAll(userId) {
       const byProject = new Map();
       for (const row of listSlides.all(userId)) {
         if (!byProject.has(row.project_id)) byProject.set(row.project_id, []);
@@ -88,18 +187,17 @@ export function createProjectRepository(db) {
       return listProjects.all(userId).map((row) => toProject(row, byProject.get(row.id) ?? []));
     },
 
-    getById(userId, id) {
+    async getById(userId, id) {
       const row = oneProject.get(id, userId);
       return row ? toProject(row, oneSlides.all(id).map(toSlide)) : null;
     },
 
-    save(userId, project) {
+    async save(userId, project) {
       saveTx(userId, project);
       return this.getById(userId, project.id);
     },
 
-    /** Idempotente: eliminar algo inexistente no es un error. Los slides caen por ON DELETE CASCADE. */
-    delete(userId, id) {
+    async delete(userId, id) {
       remove.run(id, userId);
     },
   };

@@ -21,7 +21,7 @@ function readCookie(cookieHeader, name) {
  * `Authorization: Bearer <token>`, y deja el usuario autenticado en `req.user`.
  */
 export function createAuthenticate({ jwtSecret, users }) {
-  return (req, _res, next) => {
+  return async (req, _res, next) => {
     const [scheme, headerToken] = (req.headers.authorization ?? '').split(' ');
     const bearerToken = scheme?.toLowerCase() === 'bearer' && headerToken ? headerToken : null;
     const token = bearerToken ?? readCookie(req.headers.cookie, AUTH_COOKIE_NAME);
@@ -31,7 +31,7 @@ export function createAuthenticate({ jwtSecret, users }) {
     }
     try {
       const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
-      const user = users.findById(payload.sub);
+      const user = await users.findById(payload.sub);
       if (!user) return next(new HttpError(401, 'El usuario del token ya no existe'));
       req.user = { id: user.id, email: user.email };
       return next();

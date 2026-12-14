@@ -45,14 +45,14 @@ export function createAuthRouter({ users, jwtSecret, jwtExpiresIn, authenticate 
     if (problem) throw new HttpError(400, problem);
 
     const normalized = email.trim().toLowerCase();
-    if (users.findByEmail(normalized)) throw new HttpError(409, 'El correo ya está registrado');
+    if (await users.findByEmail(normalized)) throw new HttpError(409, 'El correo ya está registrado');
 
     const passwordHash = await bcrypt.hash(password, 10);
     let user;
     try {
-      user = users.create({ id: randomUUID(), email: normalized, passwordHash });
+      user = await users.create({ id: randomUUID(), email: normalized, passwordHash });
     } catch (err) {
-      if (String(err.code).startsWith('SQLITE_CONSTRAINT')) {
+      if (String(err.code).startsWith('SQLITE_CONSTRAINT') || err.code === '23505') {
         throw new HttpError(409, 'El correo ya está registrado');
       }
       throw err;
@@ -67,7 +67,7 @@ export function createAuthRouter({ users, jwtSecret, jwtExpiresIn, authenticate 
     if (typeof email !== 'string' || typeof password !== 'string') {
       throw new HttpError(400, 'Correo y contraseña son obligatorios');
     }
-    const user = users.findByEmail(email.trim().toLowerCase());
+    const user = await users.findByEmail(email.trim().toLowerCase());
     const valid = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !valid) throw new HttpError(401, 'Credenciales inválidas');
 
